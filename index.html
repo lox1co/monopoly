@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#cfe3d6">
+<title>Banco NFC</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<button id="nfc" class="nfc" hidden></button>
+
+<main id="setup" hidden>
+  <h1>Nueva partida</h1>
+  <p id="setup-msg" class="hint" role="status"></p>
+  <ul id="roster" class="roster"></ul>
+  <button id="add" class="secondary wide">Agregar jugador</button>
+  <div class="fields">
+    <label>Saldo inicial (M)<input id="start-amount" inputmode="decimal"></label>
+    <label>Cobro por la Salida (M)<input id="go-amount" inputmode="decimal"></label>
+  </div>
+  <button id="play" class="primary wide">Empezar partida</button>
+</main>
+
+<main id="game" hidden>
+  <section id="screen" class="screen" aria-live="polite">
+    <p id="screen-top"></p>
+    <p id="screen-main" class="big"></p>
+    <p id="screen-note"></p>
+    <button id="screen-action" hidden></button>
+  </section>
+  <section id="players" class="players" aria-label="Jugadores"></section>
+  <section class="ops" aria-label="Operaciones">
+    <button data-op="pay">Pagar al banco</button>
+    <button data-op="receive">Cobrar del banco</button>
+    <button data-op="transfer">Entre jugadores</button>
+    <button data-op="go" class="go" id="go"></button>
+  </section>
+  <section class="pad" id="pad" aria-label="Teclado"></section>
+  <nav>
+    <button id="show-log">Historial</button>
+    <button id="end">Nueva partida</button>
+  </nav>
+</main>
+
+<dialog id="log">
+  <h2>Historial</h2>
+  <ol id="log-list"></ol>
+  <div class="row">
+    <button id="undo" class="secondary">Deshacer último</button>
+    <button id="close-log" class="primary">Cerrar</button>
+  </div>
+</dialog>
+
+<dialog id="confirm">
+  <h2>¿Terminar esta partida?</h2>
+  <p>Se borran los saldos y el historial. Los jugadores y sus tarjetas se conservan.</p>
+  <div class="row">
+    <button id="confirm-no" class="secondary">Seguir jugando</button>
+    <button id="confirm-yes" class="primary">Terminar partida</button>
+  </div>
+</dialog>
+<script type="module" src="app.js"></script>
+</body>
+</html>
