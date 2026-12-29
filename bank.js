@@ -1,7 +1,8 @@
 // Lógica del banco, sin interfaz. Los montos son enteros en miles (K): 1 M = 1000.
 // Los saldos no se guardan: se calculan con el historial, así deshacer siempre cuadra.
 
-export const COLORS = ['#c8372d', '#2563b8', '#e0a100', '#7a3fa0', '#d9661f', '#0f8a8a', '#c2417f', '#4a5560'];
+// Todos admiten texto blanco encima con buen contraste.
+export const COLORS = ['#d3263a', '#2156dc', '#a85a00', '#7b3fe4', '#0b7672', '#c2257a', '#2e7d32', '#465364'];
 export const MAX_PLAYERS = 8;
 
 export function newPlayer(players) {

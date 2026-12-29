@@ -3,63 +3,86 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#cfe3d6">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f3f5f4" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0d1211" media="(prefers-color-scheme: dark)">
 <title>Banco NFC</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
+<link rel="preload" href="fonts/onest.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<svg hidden>
+  <symbol id="i-nfc" viewBox="0 0 24 24"><path d="M6 9a7 7 0 0 1 0 6M10 6.500a12 12 0 0 1 0 11M14 4a17 17 0 0 1 0 16"/></symbol>
+  <symbol id="i-pay" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+  <symbol id="i-receive" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></symbol>
+  <symbol id="i-transfer" viewBox="0 0 24 24"><path d="M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4"/></symbol>
+  <symbol id="i-go" viewBox="0 0 24 24"><path d="M6 21V4M6 5h12l-3 4 3 4H6"/></symbol>
+  <symbol id="i-log" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.500-5.800L4 8.500M4 4v4.500h4.500M12 8v4.500l3 1.500"/></symbol>
+  <symbol id="i-new" viewBox="0 0 24 24"><path d="M14 4h5v16h-5M4 12h11M11 8l4 4-4 4"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.500l4.500 4.500L19 7.500"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M9 5h11v14H9l-6-7zM12 9.500l5 5M17 9.500l-5 5"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+</svg>
+
 <button id="nfc" class="nfc" hidden></button>
 
 <main id="setup" hidden>
-  <h1>Nueva partida</h1>
+  <header><h1>Nueva partida</h1></header>
   <p id="setup-msg" class="hint" role="status"></p>
   <ul id="roster" class="roster"></ul>
-  <button id="add" class="secondary wide">Agregar jugador</button>
+  <button id="add" class="add"><svg><use href="#i-plus"/></svg>Agregar jugador</button>
   <div class="fields">
-    <label>Saldo inicial (M)<input id="start-amount" inputmode="decimal"></label>
-    <label>Cobro por la Salida (M)<input id="go-amount" inputmode="decimal"></label>
+    <label>Saldo inicial<span><input id="start-amount" inputmode="decimal">M</span></label>
+    <label>Cobro por la Salida<span><input id="go-amount" inputmode="decimal">M</span></label>
   </div>
-  <button id="play" class="primary wide">Empezar partida</button>
+  <div class="dock"><button id="play" class="primary">Empezar partida</button></div>
 </main>
 
 <main id="game" hidden>
-  <section id="screen" class="screen" aria-live="polite">
-    <p id="screen-top"></p>
-    <p id="screen-main" class="big"></p>
-    <p id="screen-note"></p>
-    <button id="screen-action" hidden></button>
-  </section>
+  <header>
+    <h1>Banco</h1>
+    <button id="show-log" class="icon" aria-label="Historial"><svg><use href="#i-log"/></svg></button>
+    <button id="end" class="icon" aria-label="Terminar partida"><svg><use href="#i-new"/></svg></button>
+  </header>
   <section id="players" class="players" aria-label="Jugadores"></section>
-  <section class="ops" aria-label="Operaciones">
-    <button data-op="pay">Pagar al banco</button>
-    <button data-op="receive">Cobrar del banco</button>
-    <button data-op="transfer">Entre jugadores</button>
-    <button data-op="go" class="go" id="go"></button>
+  <section class="amount">
+    <output id="amount"></output>
+    <div class="units" role="group" aria-label="Unidad">
+      <button data-unit="K">Miles</button><button data-unit="M">Millones</button>
+    </div>
+    <p id="amount-hint" role="status"></p>
   </section>
   <section class="pad" id="pad" aria-label="Teclado"></section>
-  <nav>
-    <button id="show-log">Historial</button>
-    <button id="end">Nueva partida</button>
-  </nav>
+  <section class="ops" aria-label="Operaciones">
+    <button data-op="pay"><i><svg><use href="#i-pay"/></svg></i>Pagar</button>
+    <button data-op="receive"><i><svg><use href="#i-receive"/></svg></i>Cobrar</button>
+    <button data-op="transfer"><i><svg><use href="#i-transfer"/></svg></i>Transferir</button>
+    <button data-op="go"><i><svg><use href="#i-go"/></svg></i><span id="go"></span></button>
+  </section>
 </main>
 
-<dialog id="log">
-  <h2>Historial</h2>
-  <ol id="log-list"></ol>
+<dialog id="sheet" aria-labelledby="sheet-title">
+  <div id="sheet-body" aria-live="polite"></div>
+</dialog>
+
+<dialog id="log" aria-labelledby="log-title">
+  <h2 id="log-title">Historial</h2>
+  <ol id="log-list" class="moves"></ol>
   <div class="row">
     <button id="undo" class="secondary">Deshacer último</button>
     <button id="close-log" class="primary">Cerrar</button>
   </div>
 </dialog>
 
-<dialog id="confirm">
-  <h2>¿Terminar esta partida?</h2>
+<dialog id="confirm" aria-labelledby="confirm-title">
+  <h2 id="confirm-title">¿Terminar esta partida?</h2>
   <p>Se borran los saldos y el historial. Los jugadores y sus tarjetas se conservan.</p>
   <div class="row">
     <button id="confirm-no" class="secondary">Seguir jugando</button>
-    <button id="confirm-yes" class="primary">Terminar partida</button>
+    <button id="confirm-yes" class="primary">Terminar</button>
   </div>
 </dialog>
 <script type="module" src="app.js"></script>

@@ -15,11 +15,13 @@ En GitHub: **Settings → Pages → Deploy from a branch**, elige la rama y la c
 
 1. Activa la lectura de tarjetas y acércalas de a una: se asignan a los jugadores en orden.
 2. Elige el saldo inicial y el cobro por la Salida, y empieza.
-3. Escribe el monto, elige la operación y acerca la tarjeta. En **Entre jugadores**, primero la de quien paga y luego la de quien cobra.
+3. Escribe el monto, elige la operación y acerca la tarjeta. En **Transferir**, primero la de quien paga y luego la de quien cobra.
 4. Sin operación elegida, acercar una tarjeta muestra su saldo.
 
-Si falta una tarjeta, se puede tocar al jugador en la pantalla. La partida se guarda en el celular. La app solo lee el número de serie de las tarjetas; no escribe en ellas.
+Si falta una tarjeta, se puede elegir al jugador en la pantalla. La partida se guarda en el celular. La app solo lee el número de serie de las tarjetas; no escribe en ellas.
 
 ## Desarrollo
 
 `npm start` sirve la app en `http://localhost:8080` y `npm test` prueba la lógica del banco. No hay dependencias.
+
+La tipografía es Onest (licencia OFL, en `fonts/LICENSE`).

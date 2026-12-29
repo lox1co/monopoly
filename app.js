@@ -8,7 +8,11 @@ const fmt = bank.format;
 function load() {
   try {
     const saved = JSON.parse(localStorage.getItem(KEY));
-    if (saved?.players) return saved;
+    if (saved?.players) {
+      // Partidas guardadas con la paleta anterior.
+      saved.players.forEach((p, i) => { if (!bank.COLORS.includes(p.color)) p.color = bank.COLORS[i]; });
+      return saved;
+    }
   } catch { /* datos dañados: se empieza de cero */ }
   const players = [];
   for (let i = 0; i < 2; i++) players.push(bank.newPlayer(players));
@@ -22,7 +26,10 @@ let linking = null; // jugador que espera tarjeta en la pantalla inicial
 let entry = '';
 let unit = 'M';
 let op = null; // { kind, amount, from? }
-let result = null; // { top, main, note, bad?, undo? }
+let result = null; // { type: 'done', tx } | { type: 'balance', player } | { type: 'error', title, main?, note }
+let notice = ''; // aviso dentro del panel mientras se espera una tarjeta
+let hintError = '';
+let closeTimer;
 
 const nameOf = (p) => p.name.trim() || `Jugador ${game.players.indexOf(p) + 1}`;
 const byId = (id) => game.players.find((p) => p.id === id);
@@ -31,6 +38,16 @@ const who = (id) => (id === null ? 'Banco' : nameOf(byId(id)));
 function el(tag, props = {}, ...children) {
   const node = Object.assign(document.createElement(tag), props);
   node.append(...children);
+  return node;
+}
+
+function icon(name) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.innerHTML = `<use href="#i-${name}"/>`;
+  return svg;
+}
+function tint(node, color) {
+  node.style.setProperty('--c', color);
   return node;
 }
 
@@ -82,8 +99,9 @@ function renderNfc() {
 function announce(text, bad) {
   if (bad) feedback(false);
   if (game.playing) {
-    result = { top: 'Tarjeta', main: '', note: text, bad };
-    renderScreen();
+    if (op) notice = text;
+    else result = { type: 'error', title: 'Tarjeta no válida', note: text };
+    renderSheet();
   } else {
     $('setup-msg').textContent = text;
   }
@@ -122,26 +140,24 @@ function renderSetup() {
     const input = el('input', { value: p.name, placeholder: `Jugador ${i + 1}`, maxLength: 14, ariaLabel: `Nombre del jugador ${i + 1}` });
     input.oninput = () => { p.name = input.value; save(); };
     const link = el('button', {
-      className: p.card ? 'link linked' : 'link',
-      textContent: linking === p.id ? 'Esperando…' : p.card ? 'Cambiar tarjeta' : 'Vincular tarjeta',
+      className: `link${linking === p.id ? ' waiting-link' : p.card ? ' linked' : ''}`,
+      ariaLabel: `${p.card ? 'Cambiar' : 'Vincular'} tarjeta de ${nameOf(p)}`,
       onclick: () => {
         linking = linking === p.id ? null : p.id;
         startNfc();
         renderSetup();
       },
-    });
+    }, icon(p.card && linking !== p.id ? 'check' : 'nfc'), linking === p.id ? 'Acércala' : p.card ? 'Lista' : 'Vincular');
     const remove = el('button', {
-      className: 'remove', textContent: '×', ariaLabel: `Quitar a ${nameOf(p)}`, disabled: game.players.length <= 2,
+      className: 'icon', ariaLabel: `Quitar a ${nameOf(p)}`, disabled: game.players.length <= 2,
       onclick: () => {
         game.players = game.players.filter((x) => x !== p);
         if (linking === p.id) linking = null;
         save();
         renderSetup();
       },
-    });
-    const li = el('li', {}, input, link, remove);
-    li.style.setProperty('--c', p.color);
-    return li;
+    }, icon('x'));
+    return tint(el('li', {}, input, link, remove), p.color);
   }));
   $('add').disabled = game.players.length >= bank.MAX_PLAYERS;
 }
@@ -158,7 +174,7 @@ $('play').onclick = () => {
   if (start <= 0 || go <= 0) return announce('El saldo inicial y el cobro por la Salida deben ser mayores que cero.', true);
   Object.assign(game, { start, go, log: [], playing: true });
   linking = op = result = null;
-  entry = '';
+  entry = hintError = notice = '';
   save();
   startNfc();
   render();
@@ -166,9 +182,10 @@ $('play').onclick = () => {
 
 // ---------- Partida ----------
 function onPlayer(p) {
+  notice = '';
   if (!op) {
     feedback(true);
-    result = { top: `Saldo de ${nameOf(p)}`, main: fmt(bank.balance(game, p.id)), note: '' };
+    result = { type: 'balance', player: p };
     return renderGame();
   }
   if (op.kind === 'transfer' && op.from === undefined) {
@@ -185,16 +202,14 @@ function onPlayer(p) {
   }[op.kind];
   const done = bank.transact(game, { ...sides, amount: op.amount, kind: op.kind });
   if (done.error === 'funds') return reject(p);
-  if (!done.ok) return feedback(false); // misma tarjeta para pagar y cobrar: sigue esperando
+  if (!done.ok) {
+    notice = `${nameOf(p)} es quien paga. Acerca otra tarjeta.`;
+    feedback(false);
+    return renderSheet();
+  }
   save();
   feedback(true);
-  result = {
-    top: `${who(done.tx.from)} → ${who(done.tx.to)}`,
-    main: fmt(op.amount),
-    note: [done.tx.from, done.tx.to].filter((id) => id !== null)
-      .map((id) => `${who(id)}: ${fmt(bank.balance(game, id))}`).join('  ·  '),
-    undo: true,
-  };
+  result = { type: 'done', tx: done.tx };
   op = null;
   entry = '';
   renderGame();
@@ -203,10 +218,10 @@ function onPlayer(p) {
 function reject(p) {
   feedback(false);
   result = {
-    top: 'Saldo insuficiente',
-    main: fmt(bank.balance(game, p.id)),
-    note: `${nameOf(p)} no puede pagar ${fmt(op.amount)}.`,
-    bad: true,
+    type: 'error',
+    title: 'Saldo insuficiente',
+    main: fmt(op.amount),
+    note: `${nameOf(p)} solo tiene ${fmt(bank.balance(game, p.id))}.`,
   };
   op = null; // se conserva el monto escrito
   renderGame();
@@ -214,25 +229,25 @@ function reject(p) {
 
 function choose(kind) {
   result = null;
-  if (op?.kind === kind) {
-    op = null;
-  } else {
-    const amount = kind === 'go' ? game.go : bank.parseAmount(entry, unit);
-    op = null;
-    if (amount > 0) {
-      op = { kind, amount };
-    } else {
-      feedback(false);
-      result = { top: 'Falta el monto', main: '', note: 'Escribe cuánto y luego elige la operación.', bad: true };
-    }
-  }
+  notice = hintError = '';
+  const amount = kind === 'go' ? game.go : bank.parseAmount(entry, unit);
   startNfc();
+  if (amount > 0) {
+    op = { kind, amount };
+  } else {
+    feedback(false);
+    hintError = 'Escribe primero el monto';
+  }
   renderGame();
+  if (hintError) {
+    $('amount').classList.remove('shake');
+    void $('amount').offsetWidth; // reinicia la animación
+    $('amount').classList.add('shake');
+  }
 }
 
 function press(key) {
-  result = null;
-  op = null;
+  hintError = '';
   if (key === '⌫') entry = entry.slice(0, -1);
   else if (key === ',') { if (!entry.includes(',')) entry = `${entry || '0'},`; }
   else if (entry.replace(',', '').length < 5) entry = entry === '0' ? key : entry + key;
@@ -240,66 +255,126 @@ function press(key) {
 }
 
 function undoLast() {
-  const tx = bank.undo(game);
-  if (!tx) return;
+  if (!bank.undo(game)) return;
   save();
-  op = null;
-  result = { top: 'Operación deshecha', main: fmt(tx.amount), note: `${who(tx.from)} → ${who(tx.to)}` };
+  feedback(true);
+  dismiss();
+}
+
+function dismiss() {
+  op = result = null;
+  notice = '';
   renderGame();
 }
 
 const PROMPTS = {
   pay: ['Pagar al banco', 'Acerca la tarjeta de quien paga'],
   receive: ['Cobrar del banco', 'Acerca la tarjeta de quien cobra'],
-  go: ['Pasó por la Salida', 'Acerca la tarjeta de quien cobra'],
+  go: ['Cobro por la Salida', 'Acerca la tarjeta de quien cobra'],
 };
 
-function renderScreen() {
-  let view = result;
-  if (!view && op) {
-    const [top, note] = op.kind !== 'transfer' ? PROMPTS[op.kind]
-      : op.from === undefined ? ['Entre jugadores', 'Primero, la tarjeta de quien paga']
-        : [`Paga ${who(op.from)}`, 'Ahora, la tarjeta de quien cobra'];
-    view = { top, main: fmt(op.amount), note, waiting: true };
-  }
-  view ??= { top: 'Monto', main: `${entry || '0'} ${unit}`, note: entry ? 'Elige la operación' : 'Acerca una tarjeta para ver su saldo' };
-  $('screen-top').textContent = view.top;
-  $('screen-main').textContent = view.main;
-  $('screen-note').textContent = view.note;
-  $('screen').className = `screen${view.waiting ? ' waiting' : ''}${view.bad ? ' bad' : ''}`;
-  const action = $('screen-action');
-  action.hidden = !view.waiting && !view.undo;
-  action.textContent = view.undo ? 'Deshacer' : 'Cancelar';
-  action.onclick = view.undo ? undoLast : () => { op = null; renderGame(); };
+const button = (text, className, onclick) => el('button', { textContent: text, className, onclick });
+const title = (text) => el('h2', { id: 'sheet-title', textContent: text });
+const figure = (text) => el('p', { className: 'figure', textContent: text });
+const badge = (name, className) => el('div', { className: `badge ${className}` }, icon(name));
+
+function move(color, text, detail, value) {
+  return el('li', {},
+    tint(el('span', { className: 'dot' }), color),
+    el('div', {}, text, el('small', { textContent: detail })),
+    el('strong', { textContent: value }));
+}
+const colorOf = (id) => (id === null ? 'var(--muted)' : byId(id).color);
+const timeOf = (t) => new Date(t.time).toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' });
+
+function waitingView() {
+  const [name, prompt] = op.kind !== 'transfer' ? PROMPTS[op.kind]
+    : op.from === undefined ? ['Transferir', 'Primero, la tarjeta de quien paga']
+      : [`Paga ${who(op.from)}`, 'Ahora, la tarjeta de quien cobra'];
+  return [
+    title(name), figure(fmt(op.amount)), badge('nfc', 'pulse'),
+    el('h2', { textContent: prompt }),
+    ...(notice ? [el('p', { className: 'notice', textContent: notice })] : []),
+    el('p', { className: 'pick', textContent: 'O elige al jugador' }),
+    el('div', { className: 'chips' }, ...game.players.filter((p) => p.id !== op.from)
+      .map((p) => tint(button(nameOf(p), '', () => onPlayer(p)), p.color))),
+    el('div', { className: 'row' }, button('Cancelar', 'secondary', dismiss)),
+  ];
 }
 
+function doneView({ tx }) {
+  const rows = [tx.from, tx.to].filter((id) => id !== null).map((id) => {
+    const after = bank.balance(game, id);
+    const before = after + (id === tx.from ? tx.amount : -tx.amount);
+    return move(colorOf(id), who(id), `Antes: ${fmt(before)}`, fmt(after));
+  });
+  return [
+    badge('check', 'pop'), title(`${who(tx.from)} → ${who(tx.to)}`), figure(fmt(tx.amount)),
+    el('ul', { className: 'moves' }, ...rows),
+    el('div', { className: 'row' }, button('Deshacer', 'secondary', undoLast), button('Listo', 'primary', dismiss)),
+  ];
+}
+
+function balanceView({ player: p }) {
+  const recent = game.log.filter((t) => t.from === p.id || t.to === p.id).slice(-3).reverse();
+  return [
+    tint(el('div', { className: 'owner' },
+      el('div', {}, title(nameOf(p)), icon('nfc')),
+      figure(fmt(bank.balance(game, p.id)))), p.color),
+    el('ul', { className: 'moves' }, ...recent.map((t) => {
+      const paid = t.from === p.id;
+      const other = paid ? t.to : t.from;
+      return move(colorOf(other), t.kind === 'go' ? 'Salida' : who(other), timeOf(t), `${paid ? '−' : '+'}${fmt(t.amount)}`);
+    })),
+    el('div', { className: 'row' }, button('Listo', 'primary', dismiss)),
+  ];
+}
+
+function errorView({ title: name, main, note }) {
+  return [
+    badge('x', 'bad pop'), title(name), ...(main ? [figure(main)] : []), el('p', { textContent: note }),
+    el('div', { className: 'row' }, button('Entendido', 'primary', dismiss)),
+  ];
+}
+
+function renderSheet() {
+  clearTimeout(closeTimer);
+  const sheet = $('sheet');
+  if (!op && !result) return sheet.close();
+  const views = { done: doneView, balance: balanceView, error: errorView };
+  $('sheet-body').replaceChildren(...(result ? views[result.type](result) : waitingView()));
+  if (!sheet.open) sheet.showModal();
+  if (result) closeTimer = setTimeout(dismiss, 7000);
+}
+// Botón Atrás de Android
+$('sheet').oncancel = (e) => { e.preventDefault(); dismiss(); };
+$('sheet').onclick = (e) => { if (e.target === $('sheet') && e.offsetY < 0) dismiss(); };
+$('sheet').onclose = () => { if (op || result) dismiss(); };
+
 function renderGame() {
-  renderScreen();
-  $('players').replaceChildren(...game.players.map((p) => {
-    const b = el('button', { className: op?.from === p.id ? 'card paying' : 'card', onclick: () => onPlayer(p) },
+  $('amount').textContent = `${entry || '0'} ${unit}`;
+  $('amount').className = entry ? '' : 'empty';
+  $('amount-hint').textContent = hintError || (entry ? 'Elige la operación' : 'Acerca una tarjeta para ver su saldo');
+  $('amount-hint').className = hintError ? 'error' : '';
+  const n = game.players.length;
+  $('players').style.setProperty('--cols', n <= 4 ? 2 : n <= 6 ? 3 : 4);
+  $('players').toggleAttribute('data-dense', n > 4);
+  $('players').replaceChildren(...game.players.map((p) => tint(
+    el('button', { className: 'card', onclick: () => onPlayer(p) },
       el('span', { textContent: nameOf(p) }),
-      el('strong', { textContent: fmt(bank.balance(game, p.id)) }));
-    b.style.setProperty('--c', p.color);
-    return b;
-  }));
+      el('strong', { textContent: fmt(bank.balance(game, p.id)) }),
+      icon('nfc')), p.color)));
   $('go').textContent = `Salida +${fmt(game.go)}`;
-  for (const b of document.querySelectorAll('[data-op]')) b.setAttribute('aria-pressed', op?.kind === b.dataset.op);
   for (const b of document.querySelectorAll('[data-unit]')) b.setAttribute('aria-pressed', unit === b.dataset.unit);
+  renderSheet();
 }
 
 for (const b of document.querySelectorAll('[data-op]')) b.onclick = () => choose(b.dataset.op);
-for (const key of ['1', '2', '3', 'M', '4', '5', '6', 'K', '7', '8', '9', '⌫', ',', '0']) {
-  const isUnit = key === 'M' || key === 'K';
-  const b = el('button', { textContent: key, onclick: () => (isUnit ? setUnit(key) : press(key)) });
-  if (isUnit) { b.dataset.unit = key; b.ariaLabel = key === 'M' ? 'Millones' : 'Miles'; }
+for (const b of document.querySelectorAll('[data-unit]')) b.onclick = () => { unit = b.dataset.unit; renderGame(); };
+for (const key of ['1', '2', '3', '4', '5', '6', '7', '8', '9', ',', '0', '⌫']) {
+  const b = el('button', { onclick: () => press(key) }, key === '⌫' ? icon('back') : key);
   if (key === '⌫') b.ariaLabel = 'Borrar';
-  if (key === '0') b.className = 'zero';
   $('pad').append(b);
-}
-function setUnit(u) {
-  unit = u;
-  op = result = null;
-  renderGame();
 }
 
 $('show-log').onclick = () => { renderLog(); $('log').showModal(); };
@@ -308,10 +383,8 @@ $('undo').onclick = () => { undoLast(); renderLog(); };
 function renderLog() {
   $('undo').disabled = !game.log.length;
   $('log-list').replaceChildren(...(game.log.length
-    ? [...game.log].reverse().map((t) => el('li', {},
-      el('span', { textContent: `${who(t.from)} → ${who(t.to)}${t.kind === 'go' ? ' (Salida)' : ''}` }),
-      el('strong', { textContent: fmt(t.amount) }),
-      el('time', { textContent: new Date(t.time).toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' }) })))
+    ? [...game.log].reverse().map((t) => move(colorOf(t.from ?? t.to), `${who(t.from)} → ${who(t.to)}`,
+      `${timeOf(t)}${t.kind === 'go' ? ' · Salida' : ''}`, fmt(t.amount)))
     : [el('li', { textContent: 'Todavía no hay operaciones.' })]));
 }
 
